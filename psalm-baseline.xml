@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<files psalm-version="6.19.1@e2ca44251c1f1aa2e35452d426895746b47de64e">
+<files psalm-version="6.21.4@72023213487628df0bc5b2e02d68cbac614b7ef5">
   <file src="src/Adapter/Callback.php">
     <MixedAssignment>
       <code><![CDATA[$identity]]></code>
@@ -355,7 +355,6 @@
     <MixedArgument>
       <code><![CDATA[$options['adapter']]]></code>
       <code><![CDATA[$options['service']]]></code>
-      <code><![CDATA[static::CODE_MAP]]></code>
     </MixedArgument>
     <MixedArrayOffset>
       <code><![CDATA[$this->messageTemplates[static::GENERAL]]]></code>

@@ -29,18 +29,18 @@ class Authentication extends AbstractValidator
      *
      * @const string
      */
-    public const IDENTITY_NOT_FOUND = 'identityNotFound';
-    public const IDENTITY_AMBIGUOUS = 'identityAmbiguous';
-    public const CREDENTIAL_INVALID = 'credentialInvalid';
-    public const UNCATEGORIZED      = 'uncategorized';
-    public const GENERAL            = 'general';
+    public const string IDENTITY_NOT_FOUND = 'identityNotFound';
+    public const string IDENTITY_AMBIGUOUS = 'identityAmbiguous';
+    public const string CREDENTIAL_INVALID = 'credentialInvalid';
+    public const string UNCATEGORIZED      = 'uncategorized';
+    public const string GENERAL            = 'general';
 
     /**
      * Authentication\Result codes mapping
      *
-     * @const array
+     * @var array<int, string>
      */
-    public const CODE_MAP = [
+    public const array CODE_MAP = [
         Result::FAILURE_IDENTITY_NOT_FOUND => self::IDENTITY_NOT_FOUND,
         Result::FAILURE_CREDENTIAL_INVALID => self::CREDENTIAL_INVALID,
         Result::FAILURE_IDENTITY_AMBIGUOUS => self::IDENTITY_AMBIGUOUS,

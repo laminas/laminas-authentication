@@ -13,12 +13,12 @@ class Session implements StorageInterface
     /**
      * Default session namespace
      */
-    public const NAMESPACE_DEFAULT = 'Laminas_Auth';
+    public const string NAMESPACE_DEFAULT = 'Laminas_Auth';
 
     /**
      * Default session object member name
      */
-    public const MEMBER_DEFAULT = 'storage';
+    public const string MEMBER_DEFAULT = 'storage';
 
     /**
      * Object to proxy $_SESSION storage
