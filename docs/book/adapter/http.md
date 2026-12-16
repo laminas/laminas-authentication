@@ -69,6 +69,32 @@ Option Name      | Required                                   | Description
 > resolved in a future release, once nonce tracking and stale support are
 > implemented.
 
+### Digest URI validation and replay considerations
+
+RFC 2617 section 3.2.2.5 and RFC 7616 section 3.4.6 require the authenticating
+server to verify that the `uri` directive in the `Authorization` header
+designates the same resource as the Request-Line. The adapter therefore requires
+the directive to match the request URI's path **and query string** exactly, and,
+when the directive is an absolute URI, its scheme, host, port, and userinfo as
+well. Fragments, scheme-relative values (`//host/path`), forms that assert a
+scheme without an authority, and syntactically invalid URIs are rejected with a
+`400 Bad Request` response.
+
+The client-asserted `uri` value is used when recomputing A2 (RFC 2617 section
+3.2.2.3 / RFC 7616 section 3.4.3), which allows an intermediary to rewrite the
+Request-Line in transit. Only the components the client asserts are checked; a
+relative `uri` is compared by path and query alone. If `digest_domains` lists
+URIs on other servers, clients must still send a `uri` directive that matches
+the resource actually requested; an absolute `uri` for a different authority
+will be rejected.
+
+Nonce tracking ("stale" support and `nc` validation) is not implemented, so a
+captured `Authorization` header can still be replayed within `nonce_timeout`
+for the same resource with the same `User-Agent`. Use Digest authentication over
+TLS, keep `nonce_timeout` short, and avoid exposing `Authorization` headers in
+logs. This validation ensures a replayed header cannot be reused for a
+different query string or origin.
+
 ## Resolvers
 
 A resolver's job is to take a username and realm, and return some kind of
