@@ -7,7 +7,9 @@ namespace Laminas\Authentication\Adapter;
 use Laminas\Authentication;
 use Laminas\Http\Request as HTTPRequest;
 use Laminas\Http\Response as HTTPResponse;
+use Laminas\Uri\Exception\InvalidArgumentException as UriInvalidArgumentException;
 use Laminas\Uri\UriFactory;
+use Laminas\Uri\UriInterface;
 use Override;
 
 use function array_intersect;
@@ -740,21 +742,14 @@ class Http implements AdapterInterface
         if (! $ret || empty($temp[1])) {
             return false;
         }
-        // Section 3.2.2.5 in RFC 2617 says the authenticating server must
-        // verify that the URI field in the Authorization header is for the
-        // same resource requested in the Request Line.
-        $rUri = $this->request->getUri();
-        $cUri = UriFactory::factory($temp[1]);
-
-        // Make sure the path portion of both URIs is the same
-        if ($rUri->getPath() !== $cUri->getPath()) {
+        // Section 3.2.2.5 in RFC 2617 (and RFC 7616 Section 3.4.6) says the
+        // authenticating server must verify that the URI field in the
+        // Authorization header is for the same resource requested in the
+        // Request Line.
+        if (! $this->isDigestUriForRequestedResource($temp[1])) {
             return false;
         }
 
-        // Section 3.2.2.5 seems to suggest that the value of the URI
-        // Authorization field should be made into an absolute URI if the
-        // Request URI is absolute, but it's vague, and that's a bunch of
-        // code I don't want to write right now.
         $data['uri'] = $temp[1];
         $temp        = null;
 
@@ -863,5 +858,101 @@ class Http implements AdapterInterface
     private function isValidMd5Hash($value)
     {
         return 32 === strlen($value) && ctype_xdigit($value);
+    }
+
+    /**
+     * Assures the digest uri directive designates the requested resource
+     *
+     * Section 3.2.2.5 of RFC 2617 and section 3.4.6 of RFC 7616 require the
+     * authenticating server to verify that the uri field in the Authorization
+     * header is for the same resource requested in the Request Line, and to
+     * return 400 Bad Request otherwise. Only the parts the client asserts are
+     * checked, so a relative digest-uri is compared by path and query alone.
+     */
+    private function isDigestUriForRequestedResource(string $digestUri): bool
+    {
+        try {
+            $cUri = UriFactory::factory($digestUri);
+        } catch (UriInvalidArgumentException) {
+            return false;
+        }
+
+        $rUri = $this->request->getUri();
+
+        // Request-URIs must not contain fragments
+        if ($cUri->getFragment() !== null || $rUri->getFragment() !== null) {
+            return false;
+        }
+
+        $cScheme = $cUri->getScheme();
+        $cHost   = $cUri->getHost();
+
+        // A scheme-relative authority is not a valid digest-uri
+        if ($cHost !== null && $cScheme === null) {
+            return false;
+        }
+
+        // A scheme asserted without an authority would otherwise skip every
+        // authority check
+        if ($cScheme !== null && $cHost === null) {
+            return false;
+        }
+
+        $rScheme = $rUri->getScheme();
+        if (
+            $cScheme !== null
+            && ($rScheme === null || strtolower($rScheme) !== strtolower($cScheme))
+        ) {
+            return false;
+        }
+
+        $rHost = $rUri->getHost();
+        if (
+            $cHost !== null
+            && ($rHost === null || strtolower($rHost) !== strtolower($cHost))
+        ) {
+            return false;
+        }
+
+        $cPort = $this->effectivePort($cUri);
+        if ($cPort !== null && $this->effectivePort($rUri) !== $cPort) {
+            return false;
+        }
+
+        $cUserInfo = $cUri->getUserInfo();
+        if ($cUserInfo !== null && $rUri->getUserInfo() !== $cUserInfo) {
+            return false;
+        }
+
+        $cPath = $cUri->getPath();
+        if ($cHost !== null && ($cPath === null || $cPath === '')) {
+            // RFC 3986 section 6.2.3: an empty path in an absolute URI is
+            // equivalent to '/'
+            $cPath = '/';
+        }
+
+        return $rUri->getPath() === $cPath
+            && $rUri->getQuery() === $cUri->getQuery();
+    }
+
+    /**
+     * Returns the effective port of a URI
+     *
+     * Http::getPort() only resolves a default port for exactly-lowercase
+     * schemes, while Uri::setScheme() preserves case. Normalising here makes
+     * equivalent spellings of a scheme compare equal.
+     */
+    private function effectivePort(UriInterface $uri): ?int
+    {
+        $port = $uri->getPort();
+        if ($port !== null) {
+            return $port;
+        }
+
+        return match (strtolower($uri->getScheme() ?? '')) {
+            'http'   => 80,
+            'https'  => 443,
+            default  => null,
+        };
     }
 }
