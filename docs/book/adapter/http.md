@@ -148,6 +148,30 @@ $resolver = new ApacheResolver();
 $resolver->setFile($path);
 ```
 
+#### Credential formats and security considerations
+
+`ApacheResolver` verifies the submitted password against the stored credential,
+supporting bcrypt (`$2y$`), APR1-MD5 (`$apr1$`), SHA-1 (`{SHA}`), `crypt(3)`, and
+three-field `htdigest` entries containing an MD5 HA1
+(`username:realm:<md5-ha1>`). Plaintext `htpasswd` entries remain supported for
+legacy files. Comparisons are performed in constant time, and a stored hash string
+is never accepted verbatim as the submitted password: only a two-field entry
+whose stored credential does not match a recognized hash format is compared to
+the password directly. Malformed stored credentials fail closed with an
+authentication failure instead of raising an exception.
+
+Two consequences are worth noting when choosing a credential format:
+
+- A legacy plaintext password that itself looks like a hash (`{SHA}...`,
+  `$apr1$...`, `$2y$...`, modular-crypt prefixes, or a 32-character hexadecimal
+  string) will no longer authenticate. Regenerate such entries using a hashed
+  format, such as `htpasswd -B` (bcrypt).
+- Unprefixed 13-character DES `crypt()` credentials cannot be distinguished from
+  arbitrary 13-character plaintext passwords while plaintext support is retained,
+  so they can still be used verbatim if the credential file is disclosed. Avoid
+  DES crypt and plaintext files; use `htpasswd -B` instead. Plaintext support may
+  become opt-in, or be removed, in a future major release.
+
 ## Basic Usage
 
 First, set up an array with the required configuration values:
