@@ -38,7 +38,7 @@ class Authentication extends AbstractValidator
     /**
      * Authentication\Result codes mapping
      *
-     * @const array
+     * @var array<int, string>
      */
     public const CODE_MAP = [
         Result::FAILURE_IDENTITY_NOT_FOUND => self::IDENTITY_NOT_FOUND,

@@ -69,6 +69,32 @@ Option Name      | Required                                   | Description
 > resolved in a future release, once nonce tracking and stale support are
 > implemented.
 
+### Digest URI validation and replay considerations
+
+RFC 2617 section 3.2.2.5 and RFC 7616 section 3.4.6 require the authenticating
+server to verify that the `uri` directive in the `Authorization` header
+designates the same resource as the Request-Line. The adapter therefore requires
+the directive to match the request URI's path **and query string** exactly, and,
+when the directive is an absolute URI, its scheme, host, port, and userinfo as
+well. Fragments, scheme-relative values (`//host/path`), forms that assert a
+scheme without an authority, and syntactically invalid URIs are rejected with a
+`400 Bad Request` response.
+
+The client-asserted `uri` value is used when recomputing A2 (RFC 2617 section
+3.2.2.3 / RFC 7616 section 3.4.3), which allows an intermediary to rewrite the
+Request-Line in transit. Only the components the client asserts are checked; a
+relative `uri` is compared by path and query alone. If `digest_domains` lists
+URIs on other servers, clients must still send a `uri` directive that matches
+the resource actually requested; an absolute `uri` for a different authority
+will be rejected.
+
+Nonce tracking ("stale" support and `nc` validation) is not implemented, so a
+captured `Authorization` header can still be replayed within `nonce_timeout`
+for the same resource with the same `User-Agent`. Use Digest authentication over
+TLS, keep `nonce_timeout` short, and avoid exposing `Authorization` headers in
+logs. This validation ensures a replayed header cannot be reused for a
+different query string or origin.
+
 ## Resolvers
 
 A resolver's job is to take a username and realm, and return some kind of
@@ -147,6 +173,30 @@ $resolver = new ApacheResolver($path);
 $resolver = new ApacheResolver();
 $resolver->setFile($path);
 ```
+
+#### Credential formats and security considerations
+
+`ApacheResolver` verifies the submitted password against the stored credential,
+supporting bcrypt (`$2y$`), APR1-MD5 (`$apr1$`), SHA-1 (`{SHA}`), `crypt(3)`, and
+three-field `htdigest` entries containing an MD5 HA1
+(`username:realm:<md5-ha1>`). Plaintext `htpasswd` entries remain supported for
+legacy files. Comparisons are performed in constant time, and a stored hash string
+is never accepted verbatim as the submitted password: only a two-field entry
+whose stored credential does not match a recognized hash format is compared to
+the password directly. Malformed stored credentials fail closed with an
+authentication failure instead of raising an exception.
+
+Two consequences are worth noting when choosing a credential format:
+
+- A legacy plaintext password that itself looks like a hash (`{SHA}...`,
+  `$apr1$...`, `$2y$...`, modular-crypt prefixes, or a 32-character hexadecimal
+  string) will no longer authenticate. Regenerate such entries using a hashed
+  format, such as `htpasswd -B` (bcrypt).
+- Unprefixed 13-character DES `crypt()` credentials cannot be distinguished from
+  arbitrary 13-character plaintext passwords while plaintext support is retained,
+  so they can still be used verbatim if the credential file is disclosed. Avoid
+  DES crypt and plaintext files; use `htpasswd -B` instead. Plaintext support may
+  become opt-in, or be removed, in a future major release.
 
 ## Basic Usage
 

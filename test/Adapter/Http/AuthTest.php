@@ -9,6 +9,7 @@ use Laminas\Authentication\Result;
 use Laminas\Http\Request;
 use Laminas\Http\Response;
 use Override;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function assert;
@@ -35,21 +36,21 @@ final class AuthTest extends TestCase
     /**
      * HTTP Basic configuration
      *
-     * @var array
+     * @var array<string, string>
      */
     protected $_basicConfig;
 
     /**
      * HTTP Digest configuration
      *
-     * @var array
+     * @var array<string, string|int>
      */
     protected $_digestConfig;
 
     /**
      * HTTP Basic Digest configuration
      *
-     * @var array
+     * @var array<string, string|int>
      */
     protected $_bothConfig;
 
@@ -312,6 +313,16 @@ final class AuthTest extends TestCase
         $this->checkUnauthorized($data, $digest);
     }
 
+    public function testDigestAuthDifferentRealm(): void
+    {
+        // A user with valid Digest credentials for a specific realm should not be able
+        // to authenticate if the configured realm ('Test Realm' in this case) does not match.
+        $data = $this->doAuth($this->digestReply('Bryce', 'ThisIsNotMyPassword', 'Other Realm'), 'digest');
+
+        $digest = $this->digestChallenge();
+        $this->checkUnauthorized($data, $digest);
+    }
+
     public function testDigestTampered(): void
     {
         // Create the tampered header value
@@ -328,6 +339,258 @@ final class AuthTest extends TestCase
 
         $data = $this->doAuth($tampered, 'digest');
         $this->checkUnauthorized($data, $digest);
+    }
+
+    /**
+     * A digest-uri directive matching both the path and the query string of the
+     * Request-URI must be accepted.
+     */
+    public function testDigestAuthMatchingPathAndQuery(): void
+    {
+        $requestUri = 'http://localhost/admin?action=view&id=1';
+        $uri        = '/admin?action=view&id=1';
+
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', $uri),
+            'digest',
+            $requestUri
+        );
+        $this->checkOK($data);
+    }
+
+    /**
+     * An absolute digest-uri directive that designates the same resource as the
+     * Request-URI must be accepted.
+     */
+    public function testDigestAuthMatchingAbsoluteUri(): void
+    {
+        $requestUri = 'http://localhost/admin?action=view';
+        $uri        = 'http://localhost/admin?action=view';
+
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', $uri),
+            'digest',
+            $requestUri
+        );
+        $this->checkOK($data);
+    }
+
+    /**
+     * RFC 2617 section 3.2.2.5 / RFC 7616 section 3.4.6 require the server to
+     * assure that the uri directive designates the same resource as the
+     * Request-Line, and to return 400 Bad Request otherwise. A captured header
+     * must not be replayable against a different resource without knowing HA1.
+     */
+    #[DataProvider('provideNonMatchingDigestUris')]
+    public function testDigestAuthRejectsUriNotMatchingRequestUri(string $requestUri, string $uri): void
+    {
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', $uri),
+            'digest',
+            $requestUri
+        );
+        $this->checkBadRequest($data);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     * @psalm-return array<string, array{0: string, 1: string}>
+     */
+    public static function provideNonMatchingDigestUris(): array
+    {
+        return [
+            'mismatched query string'      => [
+                'http://localhost/admin?action=delete&id=2',
+                '/admin?action=view&id=1',
+            ],
+            'omitted query string'         => [
+                'http://localhost/admin?action=view&id=1',
+                '/admin',
+            ],
+            'unexpected query string'      => [
+                'http://localhost/admin',
+                '/admin?action=delete',
+            ],
+            'mismatched host (absolute)'   => [
+                'http://localhost/admin',
+                'http://other.example/admin',
+            ],
+            'mismatched scheme (absolute)' => [
+                'http://localhost/admin',
+                'https://localhost/admin',
+            ],
+            'mismatched port (absolute)'   => [
+                'http://localhost/admin',
+                'http://localhost:8080/admin',
+            ],
+            'scheme-relative authority'    => [
+                'http://localhost/admin',
+                '//other.example/admin',
+            ],
+            'uri with fragment'            => [
+                'http://localhost/admin',
+                '/admin#section',
+            ],
+            'malformed uri'                => [
+                'http://localhost/admin',
+                'http://[::1',
+            ],
+        ];
+    }
+
+    /**
+     * URI-equivalence hardening: equivalent spellings of the same resource must
+     * still be accepted by the URI binding check.
+     */
+    #[DataProvider('provideMatchingDigestUriHardeningCases')]
+    public function testDigestAuthAcceptsEquivalentUriSpellings(string $requestUri, string $uri): void
+    {
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', $uri),
+            'digest',
+            $requestUri
+        );
+        $this->checkOK($data);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     * @psalm-return array<string, array{0: string, 1: string}>
+     */
+    public static function provideMatchingDigestUriHardeningCases(): array
+    {
+        return [
+            'absolute uri with explicit default port' => [
+                'http://localhost/admin?x=1',
+                'http://localhost:80/admin?x=1',
+            ],
+            'case-insensitive host'                   => [
+                'http://LOCALHOST/admin',
+                'http://localhost/admin',
+            ],
+            'case-insensitive scheme (client)'        => [
+                'http://localhost/admin',
+                'HTTP://localhost/admin',
+            ],
+            'case-insensitive scheme (request)' => [
+                'HTTP://localhost/admin',
+                'http://localhost/admin',
+            ],
+            'origin-form request-target'        => [
+                '/admin?action=view&id=1',
+                '/admin?action=view&id=1',
+            ],
+            'absolute uri without explicit path' => [
+                'http://localhost/',
+                'http://localhost',
+            ],
+            'matching userinfo'                  => [
+                'http://user@localhost/admin',
+                'http://user@localhost/admin',
+            ],
+            'port zero normalises to default port' => [
+                'http://localhost/admin',
+                'http://localhost:0/admin',
+            ],
+            'asterisk-form request-target'         => [
+                '*',
+                '*',
+            ],
+        ];
+    }
+
+    /**
+     * URI-equivalence hardening: spellings that do not designate the requested
+     * resource must be rejected with 400.
+     */
+    #[DataProvider('provideNonMatchingDigestUriHardeningCases')]
+    public function testDigestAuthRejectsNonEquivalentUriSpellings(string $requestUri, string $uri): void
+    {
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', $uri),
+            'digest',
+            $requestUri
+        );
+        $this->checkBadRequest($data);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     * @psalm-return array<string, array{0: string, 1: string}>
+     */
+    public static function provideNonMatchingDigestUriHardeningCases(): array
+    {
+        return [
+            // UriFactory throws the parent InvalidArgumentException for an
+            // unregistered scheme (the RED suite only covers the subclass).
+            'unregistered scheme' => [
+                'http://localhost/admin',
+                'ftp://localhost/admin',
+            ],
+            // Gap A: a scheme asserted without an authority must not skip the
+            // authority checks.
+            'scheme asserted without authority' => [
+                'http://localhost/admin',
+                'http:/admin',
+            ],
+            'empty query on client uri'         => [
+                'http://localhost/admin',
+                '/admin?',
+            ],
+            'empty query on request uri'        => [
+                'http://localhost/admin?',
+                '/admin',
+            ],
+            'unexpected userinfo'               => [
+                'http://localhost/admin',
+                'http://user@localhost/admin',
+            ],
+        ];
+    }
+
+    /**
+     * URI binding must be unconditional with respect to the algorithm/qop
+     * directives. A valid header for one resource must not be replayable
+     * against another resource by changing those directives.
+     */
+    public function testDigestAuthRejectsUriMismatchWhenAlgorithmDirectiveIsRemoved(): void
+    {
+        $header = $this->digestReply('Bryce', 'ThisIsNotMyPassword', '/admin?action=view');
+        $header = preg_replace('/algorithm="MD5", /', '', $header);
+        assert($header !== null);
+
+        $data = $this->doAuth($header, 'digest', 'http://localhost/admin?action=delete');
+        $this->checkBadRequest($data);
+    }
+
+    public function testDigestAuthRejectsUriMismatchWhenAlgorithmIsSha256(): void
+    {
+        $header = $this->digestReply('Bryce', 'ThisIsNotMyPassword', '/admin?action=view');
+        $header = preg_replace('/algorithm="MD5"/', 'algorithm="SHA-256"', $header);
+        assert($header !== null);
+
+        $data = $this->doAuth($header, 'digest', 'http://localhost/admin?action=delete');
+        $this->checkBadRequest($data);
+    }
+
+    /**
+     * A URI that does not designate the requested resource must be reported
+     * through the same 400 path used for any other malformed header.
+     */
+    public function testDigestAuthUriMismatchProducesUncategorizedFailure(): void
+    {
+        $data = $this->doAuth(
+            $this->digestReply('Bryce', 'ThisIsNotMyPassword', '/admin?action=delete'),
+            'digest',
+            'http://localhost/admin?action=view'
+        );
+
+        $this->checkBadRequest($data);
+
+        $result = $data['result'];
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertSame(Result::FAILURE_UNCATEGORIZED, $result->getCode());
+        $this->assertSame(['Invalid Authorization header format'], $result->getMessages());
     }
 
     public function testBadSchemeRequest(): void
@@ -378,9 +641,10 @@ final class AuthTest extends TestCase
      *
      * @param  string $clientHeader Authenticate header value
      * @param  string $scheme       Which authentication scheme to use
+     * @param  string $requestUri   URI of the request to authenticate
      * @return array Containing the result, response headers, and the status
      */
-    protected function doAuth($clientHeader, $scheme)
+    protected function doAuth($clientHeader, $scheme, string $requestUri = 'http://localhost/')
     {
         // Set up stub request and response objects
         $request  = new Request();
@@ -388,7 +652,7 @@ final class AuthTest extends TestCase
         $response->setStatusCode(200);
 
         // Set stub method return values
-        $request->setUri('http://localhost/');
+        $request->setUri($requestUri);
         $request->setMethod('GET');
 
         $headers = $request->getHeaders();
@@ -437,9 +701,10 @@ final class AuthTest extends TestCase
     /**
      * Constructs a client digest Authorization header
      *
+     * @param  string $uri Value of the uri directive (also used for A2)
      * @return string
      */
-    protected function digestReply(string $user, string $pass)
+    protected function digestReply(string $user, string $pass, string $uri = '/')
     {
         $nc       = '00000001';
         $timeout  = ((int) ceil(time() / 300)) * 300;
@@ -447,12 +712,12 @@ final class AuthTest extends TestCase
         $opaque   = md5('Opaque Data:Laminas\\Authentication\\Adapter\\Http');
         $cnonce   = md5('cnonce');
         $response = md5(md5($user . ':' . $this->_digestConfig['realm'] . ':' . $pass) . ":$nonce:$nc:$cnonce:auth:"
-                  . md5('GET:/'));
+                  . md5('GET:' . $uri));
         return 'Digest '
                . 'username="Bryce", '
-               . 'realm="' . $this->_digestConfig['realm'] . '", '
+               . 'realm="' . $realm . '", '
                . 'nonce="' . $nonce . '", '
-               . 'uri="/", '
+               . 'uri="' . $uri . '", '
                . 'response="' . $response . '", '
                . 'algorithm="MD5", '
                . 'cnonce="' . $cnonce . '", '
