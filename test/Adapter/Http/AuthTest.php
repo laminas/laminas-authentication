@@ -317,7 +317,7 @@ final class AuthTest extends TestCase
     {
         // A user with valid Digest credentials for a specific realm should not be able
         // to authenticate if the configured realm ('Test Realm' in this case) does not match.
-        $data = $this->doAuth($this->digestReply('Bryce', 'ThisIsNotMyPassword', 'Other Realm'), 'digest');
+        $data = $this->doAuth($this->digestReply('Bryce', 'ThisIsNotMyPassword', realm: 'Other Realm'), 'digest');
 
         $digest = $this->digestChallenge();
         $this->checkUnauthorized($data, $digest);
@@ -472,27 +472,27 @@ final class AuthTest extends TestCase
                 'http://localhost/admin',
                 'HTTP://localhost/admin',
             ],
-            'case-insensitive scheme (request)' => [
+            'case-insensitive scheme (request)'       => [
                 'HTTP://localhost/admin',
                 'http://localhost/admin',
             ],
-            'origin-form request-target'        => [
+            'origin-form request-target'              => [
                 '/admin?action=view&id=1',
                 '/admin?action=view&id=1',
             ],
-            'absolute uri without explicit path' => [
+            'absolute uri without explicit path'      => [
                 'http://localhost/',
                 'http://localhost',
             ],
-            'matching userinfo'                  => [
+            'matching userinfo'                       => [
                 'http://user@localhost/admin',
                 'http://user@localhost/admin',
             ],
-            'port zero normalises to default port' => [
+            'port zero normalises to default port'    => [
                 'http://localhost/admin',
                 'http://localhost:0/admin',
             ],
-            'asterisk-form request-target'         => [
+            'asterisk-form request-target'            => [
                 '*',
                 '*',
             ],
@@ -701,17 +701,18 @@ final class AuthTest extends TestCase
     /**
      * Constructs a client digest Authorization header
      *
-     * @param  string $uri Value of the uri directive (also used for A2)
-     * @return string
+     * @param  string      $uri   Value of the uri directive (also used for A2)
+     * @param  null|string $realm Realm the client claims; defaults to the configured one
      */
-    protected function digestReply(string $user, string $pass, string $uri = '/')
+    protected function digestReply(string $user, string $pass, string $uri = '/', ?string $realm = null): string
     {
         $nc       = '00000001';
         $timeout  = ((int) ceil(time() / 300)) * 300;
         $nonce    = md5($timeout . ':PHPUnit:Laminas\Authentication\Adapter\Http');
         $opaque   = md5('Opaque Data:Laminas\\Authentication\\Adapter\\Http');
         $cnonce   = md5('cnonce');
-        $response = md5(md5($user . ':' . $this->_digestConfig['realm'] . ':' . $pass) . ":$nonce:$nc:$cnonce:auth:"
+        $realm    = $realm ?? $this->_digestConfig['realm'];
+        $response = md5(md5($user . ':' . $realm . ':' . $pass) . ":$nonce:$nc:$cnonce:auth:"
                   . md5('GET:' . $uri));
         return 'Digest '
                . 'username="Bryce", '
